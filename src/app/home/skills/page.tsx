@@ -1,21 +1,13 @@
 "use client";
 
 import React, { useRef, useState, useEffect } from "react";
-import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 import TextReveal from "@/components/TextReveal";
 import TerminalPrompt from "@/components/TerminalPrompt";
 import AnimatedNumber from "@/components/AnimatedNumber";
 import { useGitHubStore } from "@/lib/store";
-import { getActiveScroller } from "@/utils/scrollContainer";
 import { CERTIFICATES, RESUME_URL, type Certificate } from "@/lib/certificates";
 
 export type { Certificate };
-
-if (typeof window !== "undefined") {
-  gsap.registerPlugin(useGSAP, ScrollTrigger);
-}
 
 interface SkillItem {
   name: string;
@@ -83,22 +75,42 @@ const skillCategories: SkillCategory[] = [
 
 export default function SkillsPage() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const achievementsHeaderRef = useRef<HTMLDivElement>(null);
-  const achievementsSubRef = useRef<HTMLDivElement>(null);
-  const topCardsContainerRef = useRef<HTMLDivElement>(null);
-  const cardsContainerRef = useRef<HTMLDivElement>(null);
+  const achievementsSectionRef = useRef<HTMLElement>(null);
 
   const [activeCategory, setActiveCategory] = useState<"all" | "hackathons" | "courses">("all");
+  const [achievementsVisible, setAchievementsVisible] = useState(false);
   const profile = useGitHubStore((s) => s.profile);
   const fetchProfile = useGitHubStore((s) => s.fetchProfile);
 
   useEffect(() => {
     fetchProfile();
-    const scroller = document.querySelector<HTMLElement>(".terminal-scrollbar");
-    if (scroller) {
-      scroller.scrollTop = 0;
-    }
   }, [fetchProfile]);
+
+  useEffect(() => {
+    if (achievementsVisible) return;
+    const el = achievementsSectionRef.current;
+    if (
+      !el ||
+      typeof IntersectionObserver === "undefined" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      const id = requestAnimationFrame(() => setAchievementsVisible(true));
+      return () => cancelAnimationFrame(id);
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setAchievementsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.05, rootMargin: "0px 0px -4% 0px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [achievementsVisible]);
 
   const filteredCerts = CERTIFICATES.filter((cert) => {
     if (activeCategory === "hackathons") return cert.category === "Hackathon";
@@ -106,145 +118,6 @@ export default function SkillsPage() {
       return cert.category === "Course Completion" || cert.category === "Professional Certification";
     return true;
   });
-
-  // GSAP ScrollTrigger for Achievements Header, Top Cards, and Individual Credential Cards
-  useGSAP(
-    () => {
-      if (typeof window === "undefined") return;
-      const isReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (isReduced) return;
-
-      const mm = gsap.matchMedia();
-      mm.add(
-        {
-          isDesktop: "(min-width: 1024px)",
-          isMobile: "(max-width: 1023px)",
-        },
-        () => {
-          const scrollerEl = getActiveScroller();
-
-          // 1. Achievements Header Elements Fade-In with ScrollTrigger
-          if (achievementsHeaderRef.current) {
-            const kicker = achievementsHeaderRef.current.querySelector(".achievements-kicker");
-            const desc = achievementsHeaderRef.current.querySelector(".achievements-desc");
-
-            if (kicker) {
-              gsap.fromTo(
-                kicker,
-                { opacity: 0, y: 8 },
-                {
-                  opacity: 1,
-                  y: 0,
-                  duration: 0.35,
-                  ease: "power2.out",
-                  scrollTrigger: {
-                    trigger: achievementsHeaderRef.current,
-                    scroller: scrollerEl,
-                    start: "top 92%",
-                    toggleActions: "play none none none",
-                  },
-                }
-              );
-            }
-
-            if (desc) {
-              gsap.fromTo(
-                desc,
-                { opacity: 0, y: 10 },
-                {
-                  opacity: 1,
-                  y: 0,
-                  duration: 0.45,
-                  delay: 0.12,
-                  ease: "power2.out",
-                  scrollTrigger: {
-                    trigger: achievementsHeaderRef.current,
-                    scroller: scrollerEl,
-                    start: "top 92%",
-                    toggleActions: "play none none none",
-                  },
-                }
-              );
-            }
-          }
-
-          // 2. Achievements Subtitle and Action Controls Fade-In with ScrollTrigger
-          if (achievementsSubRef.current) {
-            gsap.fromTo(
-              achievementsSubRef.current,
-              { opacity: 0, y: 14 },
-              {
-                opacity: 1,
-                y: 0,
-                duration: 0.45,
-                delay: 0.14,
-                ease: "power2.out",
-                scrollTrigger: {
-                  trigger: achievementsSubRef.current,
-                  scroller: scrollerEl,
-                  start: "top 92%",
-                  toggleActions: "play none none none",
-                },
-              }
-            );
-          }
-
-          // 3. Top Overview Stat Badges - Fade in one by one
-          if (topCardsContainerRef.current) {
-            const statCards = topCardsContainerRef.current.querySelectorAll(".stat-card");
-            if (statCards && statCards.length > 0) {
-              gsap.fromTo(
-                statCards,
-                { opacity: 0, y: 22 },
-                {
-                  opacity: 1,
-                  y: 0,
-                  duration: 0.45,
-                  stagger: 0.1,
-                  ease: "power2.out",
-                  scrollTrigger: {
-                    trigger: topCardsContainerRef.current,
-                    scroller: scrollerEl,
-                    start: "top 92%",
-                    toggleActions: "play none none none",
-                  },
-                }
-              );
-            }
-          }
-
-          // 4. Certificate & Credential Cards - Individual reveal animation when in view
-          if (cardsContainerRef.current) {
-            const cards = cardsContainerRef.current.querySelectorAll(".achievement-card");
-            if (cards && cards.length > 0) {
-              cards.forEach((card) => {
-                gsap.fromTo(
-                  card,
-                  { opacity: 0, y: 26 },
-                  {
-                    opacity: 1,
-                    y: 0,
-                    duration: 0.5,
-                    ease: "power2.out",
-                    scrollTrigger: {
-                      trigger: card,
-                      scroller: scrollerEl,
-                      start: "top 94%",
-                      toggleActions: "play none none none",
-                    },
-                  }
-                );
-              });
-            }
-          }
-        }
-      );
-
-      const raf = requestAnimationFrame(() => ScrollTrigger.refresh());
-      return () => cancelAnimationFrame(raf);
-    },
-    { scope: containerRef, dependencies: [filteredCerts] }
-  );
 
   return (
     <div ref={containerRef} className="relative flex flex-col grow">
@@ -320,10 +193,16 @@ export default function SkillsPage() {
       </div>
 
       {/* =========================================================================
-          MERGED ACHIEVEMENTS & CREDENTIALS SECTION (With ScrollTrigger animations)
+          MERGED ACHIEVEMENTS & CREDENTIALS SECTION
           ========================================================================= */}
-      <section id="achievements" className="mt-12 pt-8 border-t border-border/80">
-        <div ref={achievementsHeaderRef} className="mb-6">
+      <section
+        id="achievements"
+        ref={achievementsSectionRef}
+        className={`mt-12 pt-8 border-t border-border/80 transition-[opacity,transform] duration-500 ease-out ${
+          achievementsVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"
+        }`}
+      >
+        <div className="mb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="mb-1">
@@ -343,7 +222,7 @@ export default function SkillsPage() {
             </div>
 
             {/* Resume Button + Filter Tabs */}
-            <div ref={achievementsSubRef} className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <a
                 href={RESUME_URL}
                 target="_blank"
@@ -394,7 +273,7 @@ export default function SkillsPage() {
         </div>
 
         {/* Overview Stat Badges with AnimatedNumber (Top Cards - Image 3) */}
-        <div ref={topCardsContainerRef} className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-6">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-6">
           <div className="stat-card rounded-xl border border-border bg-surface/60 backdrop-blur-sm p-3 font-mono">
             <span className="text-[10px] uppercase text-muted tracking-wider block">Contributions</span>
             <span className="text-lg sm:text-xl font-bold text-command">
@@ -426,7 +305,7 @@ export default function SkillsPage() {
         </div>
 
         {/* Achievement Cards Grid */}
-        <div ref={cardsContainerRef} className="grid gap-3.5 sm:grid-cols-2">
+        <div className="grid gap-3.5 sm:grid-cols-2">
           {filteredCerts.map((cert) => (
             <a
               key={cert.id}

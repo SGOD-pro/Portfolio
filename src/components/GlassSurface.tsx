@@ -335,6 +335,7 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
         needsUpload = false;
       let uploadedWidth = 0,
         uploadedHeight = 0;
+      let cssRadius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
       let shaders: WebGLShader[] = [];
       let cancelLoad = () => {};
       const uniforms: Record<string, WebGLUniformLocation | null> = {};
@@ -450,8 +451,6 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
             (bg.top - rect.top) / sy + (bh - dh) / 2,
           );
           v("sourceSize", Math.max(1, dw), Math.max(1, dh));
-          const cssRadius =
-            parseFloat(getComputedStyle(element!).borderTopLeftRadius) || 0;
           f("radius", Math.min(cssRadius, w / 2, h / 2));
           f("aa", 0.8 / Math.max(dpr, 0.1));
           f("refractAmount", limit(o.refraction, 0, 2));
@@ -626,7 +625,10 @@ const GlassSurface = forwardRef<HTMLDivElement, GlassSurfaceProps>(
         )
           loaded();
       }
-      const resize = new ResizeObserver(requestDraw);
+      const resize = new ResizeObserver(() => {
+        cssRadius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
+        requestDraw();
+      });
       resize.observe(element);
       if (refs.current.backdropRef?.current)
         resize.observe(refs.current.backdropRef.current);

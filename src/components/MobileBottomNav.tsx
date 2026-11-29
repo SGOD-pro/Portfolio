@@ -203,6 +203,12 @@ function MobileDock() {
     smoothVx: 0,
     scaleX: 1,
     scaleY: 1,
+    tabMinX: 0,
+    tabMaxX: 0,
+    screenWallMinX: 0,
+    screenWallMaxX: 0,
+    pillWidth: 0,
+    cellCenters: [] as number[],
   });
 
   // Pre-warm all mobile route chunks shortly after mount so deployed tab switches never stall on network
@@ -217,7 +223,16 @@ function MobileDock() {
     return visual.current ? (Array.from(visual.current.children) as HTMLElement[]) : [];
   }, []);
 
-  // Frame-coalesced WebGL redraw: guarantees at most 1 draw() per vsync frame without re-uploading texture
+  // Synchronous WebGL redraw for GSAP onUpdate (already inside rAF, avoids 1-frame texture lag)
+  const redrawSync = useCallback(() => {
+    if (redrawFrameRef.current) {
+      cancelAnimationFrame(redrawFrameRef.current);
+      redrawFrameRef.current = 0;
+    }
+    glass.current?.dispatchEvent(new Event("glass-redraw"));
+  }, []);
+
+  // Frame-coalesced WebGL redraw for high-frequency pointermove events
   const redraw = useCallback(() => {
     if (redrawFrameRef.current) return;
     redrawFrameRef.current = requestAnimationFrame(() => {
@@ -280,7 +295,7 @@ function MobileDock() {
           gsap.killTweensOf(pill);
           pill.style.width = baseWidth + "px";
           gsap.set(pill, { x: targetX, scale: 1, scaleX: 1, scaleY: 1 });
-          redraw();
+          redrawSync();
           return;
         }
 
@@ -300,7 +315,7 @@ function MobileDock() {
           const sy = gsap.getProperty(pill, "scaleY");
           if (sx === 1 && sy === 1) {
             gsap.set(pill, { x: targetX, scale: 1, scaleX: 1, scaleY: 1 });
-            redraw();
+            redrawSync();
             return;
           }
           gsap.to(pill, {
@@ -310,7 +325,7 @@ function MobileDock() {
             scaleY: 1.0,
             duration: DOCK_CONFIG.RELEASE_DURATION,
             ease: DOCK_CONFIG.RELEASE_EASE,
-            onUpdate: redraw,
+            onUpdate: redrawSync,
           });
           return;
         }
@@ -323,8 +338,8 @@ function MobileDock() {
             scaleY: 1.0,
             duration: DOCK_CONFIG.TAP_TRANSIT_DURATION,
             ease: "power3.out",
-            onUpdate: redraw,
-            onComplete: redraw,
+            onUpdate: redrawSync,
+            onComplete: redrawSync,
           });
           return;
         }
@@ -334,7 +349,7 @@ function MobileDock() {
         const squashFactor = Math.max(0.88, 1 - distance * 0.0005);
 
         const tl = gsap.timeline({
-          onComplete: redraw,
+          onComplete: redrawSync,
         });
 
         // Phase 1: Rapid elastic transit with jelly stretch & squash
@@ -344,7 +359,7 @@ function MobileDock() {
           scaleY: squashFactor,
           duration: DOCK_CONFIG.TAP_TRANSIT_DURATION,
           ease: "power2.inOut",
-          onUpdate: redraw,
+          onUpdate: redrawSync,
         });
 
         // Phase 2: Organic liquid wobble settle in BOTH width AND height
@@ -354,7 +369,7 @@ function MobileDock() {
           scaleY: 1.0,
           duration: DOCK_CONFIG.RELEASE_DURATION,
           ease: DOCK_CONFIG.TAP_WOBBLE_EASE,
-          onUpdate: redraw,
+          onUpdate: redrawSync,
         });
       };
       move.current = place;
@@ -538,7 +553,7 @@ function MobileDock() {
       images.clear();
     };
     },
-    { scope: dock, dependencies: [redraw, refresh] }
+    { scope: dock, dependencies: [redrawSync, refresh] }
   );
 
   // Synchronize route changes smoothly without restarting an already-running tween to the same tab
@@ -570,6 +585,12 @@ function MobileDock() {
       smoothVx: 0,
       scaleX: typeof rawScaleX === "number" && !Number.isNaN(rawScaleX) ? rawScaleX : 1,
       scaleY: typeof rawScaleY === "number" && !Number.isNaN(rawScaleY) ? rawScaleY : 1,
+      tabMinX: 0,
+      tabMaxX: 0,
+      screenWallMinX: 0,
+      screenWallMaxX: 0,
+      pillWidth: 0,
+      cellCenters: [],
     };
     hasDraggedRef.current = false;
     isDraggingRef.current = true;
@@ -600,6 +621,22 @@ function MobileDock() {
 
       gsap.killTweensOf(pill);
 
+      // Cache dock & cell geometry once when drag begins to avoid layout reads on every pointermove
+      const cells = slots();
+      if (cells.length > 0) {
+        const dockRect = dock.current.getBoundingClientRect();
+        const screenWidth = window.innerWidth || document.documentElement.clientWidth;
+        const pillWidth = pill.offsetWidth;
+        dragStartRef.current.tabMinX = layer.offsetLeft + cells[0].offsetLeft;
+        dragStartRef.current.tabMaxX = layer.offsetLeft + cells[cells.length - 1].offsetLeft;
+        dragStartRef.current.pillWidth = pillWidth;
+        dragStartRef.current.screenWallMinX = DOCK_CONFIG.SCREEN_WALL_PADDING - dockRect.left;
+        dragStartRef.current.screenWallMaxX = screenWidth - DOCK_CONFIG.SCREEN_WALL_PADDING - dockRect.left - pillWidth;
+        dragStartRef.current.cellCenters = cells.map(
+          (cell) => layer.offsetLeft + cell.offsetLeft + cell.offsetWidth / 2
+        );
+      }
+
       try {
         e.currentTarget.setPointerCapture(dragStartRef.current.pointerId);
       } catch {
@@ -619,11 +656,9 @@ function MobileDock() {
     const instVx = Math.max(-10, Math.min(10, dragStartRef.current.smoothVx));
     const speed = Math.min(Math.abs(instVx) * 3.0, 8);
 
-    const cells = slots();
-    if (cells.length === 0) return;
+    const { tabMinX, tabMaxX, screenWallMinX, screenWallMaxX, pillWidth, cellCenters } = dragStartRef.current;
+    if (cellCenters.length === 0) return;
 
-    const tabMinX = layer.offsetLeft + cells[0].offsetLeft;
-    const tabMaxX = layer.offsetLeft + cells[cells.length - 1].offsetLeft;
     const rawX = dragStartRef.current.pillStartX + dx;
 
     // 1. Rubber-band resistance once past the first and last tabs:
@@ -636,15 +671,7 @@ function MobileDock() {
       resistedX = tabMaxX + Math.pow(overshoot, 0.76) * (DOCK_CONFIG.EDGE_RESISTANCE * 8);
     }
 
-    // 2. HARD SCREEN WALL: Calculate screen viewport boundaries in dock local coordinates.
-    // The pill can travel outside the dock tabs, but can NEVER cross outside the mobile viewport!
-    const dockRect = dock.current.getBoundingClientRect();
-    const screenWidth = window.innerWidth || document.documentElement.clientWidth;
-    const pillWidth = pill.offsetWidth;
-    const screenWallMinX = DOCK_CONFIG.SCREEN_WALL_PADDING - dockRect.left;
-    const screenWallMaxX = screenWidth - DOCK_CONFIG.SCREEN_WALL_PADDING - dockRect.left - pillWidth;
-
-    // Clamp strictly within the screen boundaries
+    // 2. HARD SCREEN WALL: Clamp strictly within cached viewport boundaries
     const clampedX = Math.max(screenWallMinX, Math.min(screenWallMaxX, resistedX));
 
     // Smoothly blend scale from current lift scale to velocity-adjusted scale (zero jitter/shake!)
@@ -671,20 +698,19 @@ function MobileDock() {
     redraw();
 
     // Real-time hover indicator reaction: lights up the tab passing under the pill in smooth off-white
-    const pillCenter = clampedX + pill.offsetWidth / 2;
+    const pillCenter = clampedX + pillWidth / 2;
     let closestIndex = active.current;
     let minDist = Infinity;
-    cells.forEach((cell, i) => {
-      const cellCenter = layer.offsetLeft + cell.offsetLeft + cell.offsetWidth / 2;
-      const dist = Math.abs(cellCenter - pillCenter);
+    for (let i = 0; i < cellCenters.length; i++) {
+      const dist = Math.abs(cellCenters[i] - pillCenter);
       if (dist < minDist) {
         minDist = dist;
         closestIndex = i;
       }
-    });
+    }
 
-    hoverIndexRef.current = closestIndex;
-    if (closestIndex !== hoverIndex) {
+    if (closestIndex !== hoverIndexRef.current) {
+      hoverIndexRef.current = closestIndex;
       setHoverIndex(closestIndex);
     }
   });
@@ -743,7 +769,7 @@ function MobileDock() {
       scaleY: 1.0,
       duration: DOCK_CONFIG.RELEASE_DURATION,
       ease: DOCK_CONFIG.RELEASE_EASE,
-      onUpdate: redraw,
+      onUpdate: redrawSync,
     });
 
     // Navigate if dropped on a tab different from the current route
@@ -925,10 +951,7 @@ function MobileDock() {
           width: 20px;
           height: 20px;
           flex-shrink: 0;
-          filter: drop-shadow(0 0 0px rgba(240, 244, 241, 0));
-          transition:
-            filter ${DOCK_CONFIG.COLOR_TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1),
-            color ${DOCK_CONFIG.COLOR_TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1);
+          transition: color ${DOCK_CONFIG.COLOR_TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1);
         }
         .mln-item.mln-selected svg {
           filter: ${DOCK_CONFIG.ACTIVE_GLOW};

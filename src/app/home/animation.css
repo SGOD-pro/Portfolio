@@ -9,35 +9,38 @@
 @keyframes pageExitDown {
   0% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
   100% {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translate3d(0, 16px, 0);
   }
 }
 
 @keyframes pageEnterDown {
   0% {
     opacity: 0;
-    transform: translateY(-20px);
+    transform: translate3d(0, -16px, 0);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 /* Page exit state triggered immediately on navigation click */
 .slide-page-exit {
-  animation: pageExitDown 0.15s cubic-bezier(0.4, 0, 1, 1) forwards !important;
+  animation: pageExitDown 0.11s cubic-bezier(0.4, 0, 1, 1) forwards !important;
   will-change: opacity, transform;
+  backface-visibility: hidden;
   pointer-events: none;
 }
 
 /* Page entrance state on route mount */
 .slide-page {
   animation: pageEnterDown 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+  backface-visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {

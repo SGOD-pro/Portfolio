@@ -100,13 +100,13 @@ export function useViewTransition() {
         // Trigger instantaneous exit animation on click (0ms latency)
         pageEl.classList.add("slide-page-exit");
 
-        // Fast micro-delay (50ms) to let the exit glide start without stalling navigation
+        // Let the 110ms exit glide complete cleanly before mounting the next route
         navTimerRef.current = setTimeout(() => {
           navTimerRef.current = null;
           startReactTransition(() => {
             router.push(href);
           });
-        }, 50);
+        }, 105);
       } else {
         // Reduced motion or fallback
         startReactTransition(() => {
